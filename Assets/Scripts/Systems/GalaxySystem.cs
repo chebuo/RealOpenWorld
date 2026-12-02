@@ -6,27 +6,38 @@ using Unity.Collections;
 
 partial struct GalaxySystem : ISystem
 {
-    //[BurstCompile]
+    private const int MaxSpawnCount=500;
+
+    [BurstCompile]
     public void OnUpdate(ref SystemState state)
     {
         var ecb=SystemAPI.GetSingleton<EndSimulationEntityCommandBufferSystem.Singleton>().CreateCommandBuffer(state.WorldUnmanaged);
         
 
-        foreach(var (transform,planet,galaxy,entity) in SystemAPI.Query<RefRW<LocalTransform>,RefRO<Planet>,RefRO<Galaxy>>().WithEntityAccess())
+        foreach(var (transform,planet,galaxy,spawnCounter,entity) in SystemAPI.Query<RefRW<LocalTransform>,RefRO<Planet>,RefRO<Galaxy>,RefRW<SpawnCounter>>().WithEntityAccess().WithNone<InitializeTag>())
         {
-            uint seed=math.hash(new uint2(
-                (uint)entity.Index,
-                (uint)entity.Version
-            ));
-            var random=Random.CreateFromIndex(seed);
             if(SystemAPI.HasComponent<InitializeTag>(entity))continue;
             if (galaxy.ValueRO.depth >= galaxy.ValueRO.maxDepth)
             {
                 ecb.AddComponent<InitializeTag>(entity);
                 continue;
             }
-            for(int i = 0; i < galaxy.ValueRO.galaxyNum+galaxy.ValueRO.planetNum; i++)
+            int totalCount=galaxy.ValueRO.galaxyNum+galaxy.ValueRO.planetNum;
+            int startIndex=spawnCounter.ValueRO.spawnedCount;
+            int endIndex=math.min(startIndex+MaxSpawnCount,totalCount);
+            if(startIndex>=endIndex)
             {
+                ecb.AddComponent<InitializeTag>(entity);
+                continue;
+            }
+            for(int i = startIndex; i < endIndex; i++)
+            {
+                uint seed=math.hash(new uint3(
+                (uint)entity.Index,
+                (uint)entity.Version,
+                (uint)i
+                ));
+                var random=Random.CreateFromIndex(seed);
                 Entity satellite;
                 if(i<galaxy.ValueRO.galaxyNum)
                 {
@@ -36,6 +47,7 @@ partial struct GalaxySystem : ISystem
                     childGalaxy.depth++;
                     childPlanet.size=random.NextFloat(50,childPlanet.size);
                     ecb.SetComponent(satellite,childGalaxy);
+                    ecb.SetComponent(satellite,childPlanet);
                 }
                 else
                 {
@@ -48,7 +60,6 @@ partial struct GalaxySystem : ISystem
                 float height=random.NextFloat(-planet.ValueRO.size/4,planet.ValueRO.size/4*3);
                 float angle=baseAngle+random.NextFloat(-1,1);
                 float radius=planet.ValueRO.size/2+random.NextFloat(planet.ValueRO.size/30,planet.ValueRO.size*300);
-                
                 
                 float parentScale=math.max(planet.ValueRO.size,0.001f);
                 float inverseScale=1f/parentScale;
@@ -67,7 +78,8 @@ partial struct GalaxySystem : ISystem
 
                 
             }
-            ecb.AddComponent<InitializeTag>(entity);
+            spawnCounter.ValueRW.spawnedCount=endIndex;
+            if(endIndex>=totalCount)ecb.AddComponent<InitializeTag>(entity);
         }
     }
 }
