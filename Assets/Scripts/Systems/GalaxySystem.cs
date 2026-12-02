@@ -6,7 +6,7 @@ using Unity.Collections;
 
 partial struct GalaxySystem : ISystem
 {
-    private const int MaxSpawnCount=500;
+    private const int MaxSpawnCount=1000;
 
     [BurstCompile]
     public void OnUpdate(ref SystemState state)

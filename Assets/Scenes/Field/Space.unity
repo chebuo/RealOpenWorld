@@ -136,8 +136,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0ff6bffe358167c49994f4f8769d5f96, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GalaxyAuthoring
-  _galaxyNum: 20
-  _planetNum: 5000
+  _galaxyNum: 5
+  _planetNum: 500
   _galaxy: {fileID: 8442862658839417861, guid: 95a8e5308182870498e99c42c8ebad8e, type: 3}
   _planet: {fileID: 8442862658839417861, guid: 4f199c667cb3be6419deb3d3004a74ee, type: 3}
   _depth: 0
@@ -302,6 +302,10 @@ PrefabInstance:
     - target: {fileID: -4271615875632475903, guid: 4f199c667cb3be6419deb3d3004a74ee, type: 3}
       propertyPath: m_PrefabInstanceID
       value: 765438921
+      objectReference: {fileID: 0}
+    - target: {fileID: -4023610575774707368, guid: 4f199c667cb3be6419deb3d3004a74ee, type: 3}
+      propertyPath: _spawnedCount
+      value: 1000
       objectReference: {fileID: 0}
     - target: {fileID: 1466735447308489919, guid: 4f199c667cb3be6419deb3d3004a74ee, type: 3}
       propertyPath: m_LocalScale.x
