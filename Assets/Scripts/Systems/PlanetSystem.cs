@@ -2,7 +2,6 @@ using Unity.Burst;
 using Unity.Entities;
 using Unity.Transforms;
 using Unity.Mathematics;
-using Unity.Collections;
 
 partial struct PlanetSystem : ISystem
 {
@@ -11,11 +10,22 @@ partial struct PlanetSystem : ISystem
     {
         float deltaTime=SystemAPI.Time.DeltaTime;
 
-        foreach(var (transform,planet) in SystemAPI.Query<RefRW<LocalTransform>,RefRO<Planet>>())
+        var job=new PlanetRotationJob
         {
-            transform.ValueRW.Scale= planet.ValueRO.size;
-            quaternion rot =quaternion.AxisAngle(math.up(),planet.ValueRO.rotSpeed*deltaTime);
-            transform.ValueRW.Rotation=math.mul(transform.ValueRO.Rotation,rot);
-        }
+            DeltaTime=deltaTime
+        };
+        state.Dependency=job.ScheduleParallel(state.Dependency);
+    }
+}
+
+[BurstCompile]
+partial struct PlanetRotationJob:IJobEntity
+{
+    public float DeltaTime;
+    private void Execute(ref LocalTransform transform,in Planet planet)
+    {
+        transform.Scale=planet.size;
+        quaternion rot=quaternion.AxisAngle(math.up(),planet.rotSpeed*DeltaTime);
+        transform.Rotation=math.mul(transform.Rotation,rot);
     }
 }
