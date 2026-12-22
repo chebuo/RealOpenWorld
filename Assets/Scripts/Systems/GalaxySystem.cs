@@ -6,7 +6,7 @@ using Unity.Collections;
 
 partial struct GalaxySystem : ISystem
 {
-    private const int MaxSpawnCount=1000;
+    private const int MaxSpawnCount=5000;
 
     [BurstCompile]
     public void OnUpdate(ref SystemState state)
@@ -14,7 +14,7 @@ partial struct GalaxySystem : ISystem
         var ecb=SystemAPI.GetSingleton<EndSimulationEntityCommandBufferSystem.Singleton>().CreateCommandBuffer(state.WorldUnmanaged);
         
 
-        foreach(var (transform,planet,galaxy,spawnCounter,entity) in SystemAPI.Query<RefRW<LocalTransform>,RefRO<Planet>,RefRO<Galaxy>,RefRW<SpawnCounter>>().WithEntityAccess().WithNone<InitializeTag>())
+        foreach(var (planet,galaxy,spawnCounter,entity) in SystemAPI.Query<RefRO<Planet>,RefRO<Galaxy>,RefRW<SpawnCounter>>().WithEntityAccess().WithNone<InitializeTag>())
         {
             if(SystemAPI.HasComponent<InitializeTag>(entity))continue;
             if (galaxy.ValueRO.depth >= galaxy.ValueRO.maxDepth)
