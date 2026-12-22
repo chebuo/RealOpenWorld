@@ -32,7 +32,9 @@ public class GalaxyAuthoring:MonoBehaviour
                 depth=src._depth,
                 maxDepth=src._maxDepth,
             };
-            AddComponent(GetEntity(TransformUsageFlags.Dynamic),data);
+            var entity = GetEntity(TransformUsageFlags.Dynamic);
+            AddComponent(entity, data);
+            AddComponent(entity, new SpawnCounter { spawnedCount = 0 });
         }
     }
 }

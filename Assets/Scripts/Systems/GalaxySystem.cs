@@ -2,84 +2,134 @@ using Unity.Burst;
 using Unity.Entities;
 using Unity.Transforms;
 using Unity.Mathematics;
-using Unity.Collections;
 
 partial struct GalaxySystem : ISystem
 {
-    private const int MaxSpawnCount=5000;
+    private const int MaxTotalSpawnPerFrame = 5000;
 
     [BurstCompile]
     public void OnUpdate(ref SystemState state)
     {
-        var ecb=SystemAPI.GetSingleton<EndSimulationEntityCommandBufferSystem.Singleton>().CreateCommandBuffer(state.WorldUnmanaged);
-        
+        var ecb = SystemAPI.GetSingleton<EndSimulationEntityCommandBufferSystem.Singleton>()
+            .CreateCommandBuffer(state.WorldUnmanaged);
 
-        foreach(var (planet,galaxy,spawnCounter,entity) in SystemAPI.Query<RefRO<Planet>,RefRO<Galaxy>,RefRW<SpawnCounter>>().WithEntityAccess().WithNone<InitializeTag>())
+        float elapsedTime = (float)SystemAPI.Time.ElapsedTime;
+        int remainingBudget = MaxTotalSpawnPerFrame;
+
+        foreach (var (transform, planet, galaxy, spawnCounter, orbit, entity) in
+            SystemAPI.Query<RefRO<LocalTransform>, RefRO<Planet>, RefRO<Galaxy>, RefRW<SpawnCounter>, RefRO<OrbitChain>>()
+                .WithEntityAccess()
+                .WithNone<InitializeTag>())
         {
-            if(SystemAPI.HasComponent<InitializeTag>(entity))continue;
             if (galaxy.ValueRO.depth >= galaxy.ValueRO.maxDepth)
             {
                 ecb.AddComponent<InitializeTag>(entity);
                 continue;
             }
-            int totalCount=galaxy.ValueRO.galaxyNum+galaxy.ValueRO.planetNum;
-            int startIndex=spawnCounter.ValueRO.spawnedCount;
-            int endIndex=math.min(startIndex+MaxSpawnCount,totalCount);
-            if(startIndex>=endIndex)
+
+            int totalCount = galaxy.ValueRO.galaxyNum + galaxy.ValueRO.planetNum;
+            int startIndex = spawnCounter.ValueRO.spawnedCount;
+            if (startIndex >= totalCount)
             {
                 ecb.AddComponent<InitializeTag>(entity);
                 continue;
             }
-            for(int i = startIndex; i < endIndex; i++)
+
+            if (remainingBudget <= 0)
             {
-                uint seed=math.hash(new uint3(
-                (uint)entity.Index,
-                (uint)entity.Version,
-                (uint)i
-                ));
-                var random=Random.CreateFromIndex(seed);
+                break;
+            }
+
+            // Apply initial root galaxy scale once (avoids writing Scale every frame in PlanetSystem).
+            if (startIndex == 0 && orbit.ValueRO.Depth == 0)
+            {
+                ecb.SetComponent(entity, LocalTransform.FromPositionRotationScale(
+                    transform.ValueRO.Position,
+                    transform.ValueRO.Rotation,
+                    planet.ValueRO.size));
+            }
+
+            int endIndex = math.min(startIndex + remainingBudget, totalCount);
+            int spawnedThisGalaxy = endIndex - startIndex;
+            remainingBudget -= spawnedThisGalaxy;
+
+            OrbitChain baseChildOrbit = orbit.ValueRO;
+            if (baseChildOrbit.Depth == 0)
+            {
+                baseChildOrbit.RootPos = transform.ValueRO.Position;
+            }
+
+            int nextDepth = math.min(baseChildOrbit.Depth + 1, 3);
+            float parentSize = planet.ValueRO.size;
+            float parentRotSpeed = planet.ValueRO.rotSpeed;
+
+            for (int i = startIndex; i < endIndex; i++)
+            {
+                uint seed = math.hash(new uint3(
+                    (uint)entity.Index,
+                    (uint)entity.Version,
+                    (uint)i));
+                var random = Random.CreateFromIndex(seed);
+
                 Entity satellite;
-                if(i<galaxy.ValueRO.galaxyNum)
+                Planet childPlanet = planet.ValueRO;
+                if (i < galaxy.ValueRO.galaxyNum)
                 {
-                    satellite=ecb.Instantiate(galaxy.ValueRO.galaxy);
-                    var childGalaxy=galaxy.ValueRO;
-                    var childPlanet=planet.ValueRO;
+                    satellite = ecb.Instantiate(galaxy.ValueRO.galaxy);
+                    var childGalaxy = galaxy.ValueRO;
                     childGalaxy.depth++;
-                    childPlanet.size=random.NextFloat(50,childPlanet.size);
-                    ecb.SetComponent(satellite,childGalaxy);
-                    ecb.SetComponent(satellite,childPlanet);
+                    childPlanet.size = random.NextFloat(50f, childPlanet.size);
+                    ecb.SetComponent(satellite, childGalaxy);
+                    ecb.SetComponent(satellite, childPlanet);
                 }
                 else
                 {
-                    satellite=ecb.Instantiate(galaxy.ValueRO.planet);
-                    var childPlanet=planet.ValueRO;
-                    childPlanet.size=random.NextFloat(1,childPlanet.size*0.7f);
-                    ecb.SetComponent(satellite,childPlanet);
+                    satellite = ecb.Instantiate(galaxy.ValueRO.planet);
+                    childPlanet.size = random.NextFloat(1f, childPlanet.size * 0.7f);
+                    ecb.SetComponent(satellite, childPlanet);
                 }
-                float baseAngle=math.PI*2*i/(galaxy.ValueRO.galaxyNum+galaxy.ValueRO.planetNum);
-                float height=random.NextFloat(-planet.ValueRO.size/4,planet.ValueRO.size/4*3);
-                float angle=baseAngle+random.NextFloat(-1,1);
-                float radius=planet.ValueRO.size/2+random.NextFloat(planet.ValueRO.size/30,planet.ValueRO.size*300);
-                
-                float parentScale=math.max(planet.ValueRO.size,0.001f);
-                float inverseScale=1f/parentScale;
-                float localHeight=height*inverseScale;
-                float localRadius=radius*inverseScale;
-                float3 pos=new float3(math.cos(angle)*localRadius,localHeight,math.sin(angle)*localRadius);
-                ecb.AddComponent(satellite,new PostTransformMatrix
-                {
-                    Value=float4x4.Scale(inverseScale)
-                });
-                ecb.SetComponent(satellite,LocalTransform.FromPosition(pos));
-                ecb.AddComponent(satellite,new Parent
-                {
-                    Value=entity
-                });
 
-                
+                float baseAngle = math.PI * 2f * i / totalCount;
+                float height = random.NextFloat(-parentSize / 4f, parentSize / 4f * 3f);
+                float angle = baseAngle + random.NextFloat(-1f, 1f);
+                float radius = parentSize / 2f + random.NextFloat(parentSize / 30f, parentSize * 300f);
+                float3 localOffset = new float3(math.cos(angle) * radius, height, math.sin(angle) * radius);
+
+                OrbitChain childOrbit = baseChildOrbit;
+                childOrbit.Depth = nextDepth;
+                if (baseChildOrbit.Depth == 0)
+                {
+                    childOrbit.Offset1 = localOffset;
+                    childOrbit.Speeds.x = parentRotSpeed;
+                }
+                else if (baseChildOrbit.Depth == 1)
+                {
+                    childOrbit.Offset2 = localOffset;
+                    childOrbit.Speeds.y = parentRotSpeed;
+                }
+                else if (baseChildOrbit.Depth == 2)
+                {
+                    childOrbit.Offset3 = localOffset;
+                    childOrbit.Speeds.z = parentRotSpeed;
+                }
+                else
+                {
+                    childOrbit.Offset3 += localOffset;
+                }
+
+                float3 worldPos = childOrbit.EvaluatePosition(elapsedTime, out float accumAngle);
+                quaternion initialRot = quaternion.RotateY(accumAngle + childPlanet.rotSpeed * elapsedTime);
+
+                // Flat world-space entity: no Parent and no PostTransformMatrix.
+                ecb.SetComponent(satellite, childOrbit);
+                ecb.SetComponent(satellite, LocalTransform.FromPositionRotationScale(worldPos, initialRot, childPlanet.size));
             }
-            spawnCounter.ValueRW.spawnedCount=endIndex;
-            if(endIndex>=totalCount)ecb.AddComponent<InitializeTag>(entity);
+
+            spawnCounter.ValueRW.spawnedCount = endIndex;
+            if (endIndex >= totalCount)
+            {
+                ecb.AddComponent<InitializeTag>(entity);
+            }
         }
     }
 }

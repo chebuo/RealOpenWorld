@@ -20,7 +20,9 @@ public class PlanetAuthoring:MonoBehaviour
                 rotSpeed=src._rotSpeed,
                 size=src._size
             };
-            AddComponent(GetEntity(TransformUsageFlags.Dynamic),data);
+            var entity = GetEntity(TransformUsageFlags.Dynamic);
+            AddComponent(entity, data);
+            AddComponent(entity, default(OrbitChain));
         }
     }
 }
